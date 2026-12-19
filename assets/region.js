@@ -1,0 +1,13 @@
+/* The region the pages show: written from regions/jamaica.yml by scripts/regions/build_portal.sh. */
+window.PORTAL_REGION = {
+  "id": "jamaica",
+  "tz": "America/Jamaica",
+  "data": "../jamaica-nowcast-data/",
+  "languages": ["en"],
+  "pages": ["index.html", "about.html"],
+  "measures": ["smart_trap_catch"],
+  "season_measure": null,
+  "inputs": ["weather", "smart_traps"],
+  "funding_footer": true,
+  "first_day": "2026-11-27"
+};
