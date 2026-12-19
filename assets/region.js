@@ -4,10 +4,11 @@ window.PORTAL_REGION = {
   "tz": "America/Jamaica",
   "data": "../jamaica-nowcast-data/",
   "languages": ["en"],
-  "pages": ["index.html", "about.html"],
+  "pages": ["index.html", "reports.html", "about.html"],
   "measures": ["smart_trap_catch"],
   "season_measure": null,
-  "inputs": ["weather", "smart_traps"],
+  "inputs": ["weather", "smart_traps", "mosquito_alert_reports"],
+  "basemap": "osm",
   "funding_footer": true,
   "first_day": "2026-11-27"
 };
