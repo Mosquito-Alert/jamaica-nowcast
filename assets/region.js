@@ -10,5 +10,6 @@ window.PORTAL_REGION = {
   "inputs": ["weather", "smart_traps", "mosquito_alert_reports"],
   "basemap": "osm",
   "funding_footer": true,
+  "cells": true,
   "first_day": "2026-11-27"
 };

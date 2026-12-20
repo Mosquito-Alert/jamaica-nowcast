@@ -83,8 +83,10 @@
     // ---- the map: the region's outline, then a circle per place (rounded) and species or type ----
     const map = P.baseMap("map", { minZoom: 6 });
     if (area) {
+      // dashed, except where the weather cells are drawn: there a dashed outline marks a cell's day held (drawCells)
       const outline = L.geoJSON(area, { interactive: false,
-                                        style: { fill: false, color: P.INK2, weight: 1.2, opacity: 0.8, dashArray: "5,4" } }).addTo(map);
+                                        style: { fill: false, color: P.INK2, weight: 1.2, opacity: 0.8,
+                                                 dashArray: P.REGION.cells ? null : "5,4" } }).addTo(map);
       map.fitBounds(outline.getBounds(), { padding: [6, 6] });
       map.attributionControl.addAttribution(t("reports.area_attribution_html"));
     } else {
@@ -93,12 +95,17 @@
     }
     const layer = L.layerGroup().addTo(map);
     const legend = L.control({ position: "bottomright" });
-    legend.onAdd = () => L.DomUtil.create("div", "map-legend");
+    // two parts: the weather cells' colours (when the region has them) and the reports' keys
+    legend.onAdd = () => {
+      const d = L.DomUtil.create("div", "map-legend");
+      d.innerHTML = `<div id="legend-cells" hidden></div><div id="legend-reports"></div>`;
+      return d;
+    };
     legend.addTo(map);
     // the legend: each species or type (with its count among the reports shown) and what a circle is
     const drawLegend = (shown) => {
       const count = (c) => (types ? ` (${P.fmtNum(shown.filter((r) => r.type === c).length, 0)})` : "");
-      legend.getContainer().innerHTML = `<div class="legend-keys">` + cats.map((c) =>
+      $("legend-reports").innerHTML = `<div class="legend-keys">` + cats.map((c) =>
         `<span><span class="dot" style="background:${catColor(c)}"></span>${catName(c)}${count(c)}</span>`).join("") + `</div>` +
         `<div class="legend-keys">${types ? t("reports.types.legend.size", words) : t("reports.legend.size")}</div>`;
     };
@@ -166,5 +173,146 @@
     $("note").innerHTML = t("reports.note_html", { ...words, href: P.dataUrl("data/reports_ma.csv") });
     drawPoints();
     P.onResize(() => { drawChart(); map.invalidateSize(); });
+    if (P.REGION.cells) loadCells().then((c) => { if (c) drawCells(c); }).catch(P.fail);
+
+    // ---- the weather cells under the reports (John, 20 December 2026): the region's model at each ERA5-Land cell, day
+    // by day, from the cell's own weather (R/region_cells.R). The reader shows or hides each layer, picks a day, and
+    // clicks a cell for its days against the site's daily estimate (as Barcelona's street level: a cell and the city).
+    function loadCells() {
+      return P.json("data/cells.json").then((ci) => {
+        const years = [].concat(ci.years || []);
+        if (!years.length) return null;
+        const year = d3.max(years);
+        return Promise.all([P.json("data/geo/cells.geojson"), P.csv(`data/series_cells_${year}.csv`),
+                            P.csv("data/provisional_cells.csv").catch(() => []),
+                            P.csv("data/series_citywide.csv").catch(() => []),
+                            P.csv("data/provisional_citywide.csv").catch(() => [])])
+          .then(([geo, rows, prov, city, provCity]) => ({ ci, year, geo, rows, prov, city, provCity }));
+      });
+    }
+
+    function drawCells({ ci, year, geo, rows, prov, city, provCity }) {
+      const m = ci.measure || "smart_trap_catch";
+      const inYear = (r) => r.date.getUTCFullYear() === year;
+      prov = prov.filter(inYear); city = city.filter(inYear); provCity = provCity.filter(inYear);
+      // the slider runs over the year's days and the provisional days (from the morning's weather forecast)
+      const provDays = new Set(prov.map((r) => +r.date));
+      const all = rows.concat(prov);
+      const days = Array.from(new Set(all.map((r) => +r.date))).sort(d3.ascending).map((x) => new Date(x));
+      if (!days.length) return;
+      const key = (c, d) => c + "|" + +d;
+      const byKey = new Map(all.map((r) => [key(r.cell, r.date), r]));
+      const rowsByCell = d3.group(rows, (r) => r.cell), provByCell = d3.group(prov, (r) => r.cell);
+      const regionByDay = new Map(city.concat(provCity).map((r) => [+r.date, r]));
+      const props = new Map(geo.features.map((f) => [f.properties.cell, f.properties]));
+      // one colour scale for the whole year, as Barcelona's neighbourhoods: a colour means the same on every day
+      const top = P.niceTop(all.map((r) => r[m + "_mean"]));
+      const color = P.colorFn(m, top);
+      const fv = P.fmtValue(m);
+      // the days held at the edge of the weather the model has seen: outlined dashed, unless the region's settings
+      // say otherwise (cells.json mark_held: where most days are held, the note says it once instead)
+      const markHeld = ci.mark_held !== false;
+      const anyHeld = markHeld && all.some((r) => r.held === true);
+      const st = P.getState();
+      let di = days.length - 1;
+      if (st.day) { const i = days.findIndex((d) => P.iso(d) === st.day); if (i >= 0) di = i; }
+      let chosen = props.has(st.cell) ? st.cell : null;
+      const remember = () => P.setState({ day: P.iso(days[di]), cell: chosen });
+      const at = (c) => byKey.get(key(c, days[di]));
+      // a cell's place: its grid point in degrees north or south and east or west
+      const deg = (x, pos, neg) => `${P.fmtNum(Math.abs(x), 1)}° ${t(x >= 0 ? pos : neg)}`;
+      const placeOf = (p) => t("cells.place", { lat: deg(p.latitude, "cells.N", "cells.S"), lon: deg(p.longitude, "cells.E", "cells.W") });
+      const dayText = (d) => (provDays.has(+d) ? t("cells.day.prov", { day: P.fmtDay(d) }) : P.fmtDay(d));
+
+      // ---- the layer, in a pane of its own under the reports' circles ----
+      map.createPane("cells");
+      map.getPane("cells").style.zIndex = 350;
+      // the reports' pane above lets the clicks through where it draws nothing (regions.css)
+      map.getContainer().classList.add("with-cells");
+      const renderer = L.svg({ pane: "cells" });
+      const style = (f) => {
+        const x = at(f.properties.cell), on = f.properties.cell === chosen, held = markHeld && !!x && x.held === true;
+        return { fillColor: color(x ? x[m + "_mean"] : null), fillOpacity: 0.72, opacity: 1,
+                 color: on ? P.INK : held ? P.INK2 : "#ffffff", weight: on ? 2.5 : held ? 1.2 : 0.6,
+                 dashArray: held && !on ? "4,3" : null };
+      };
+      const tipHtml = (p) => {
+        const x = at(p.cell), ref = regionByDay.get(+days[di]);
+        let h = `<strong>${placeOf(p)}</strong><br>${dayText(days[di])}`;
+        if (!x) return h + "<br>" + t("cells.tip.none");
+        h += "<br>" + t("cells.tip.value_html", { value: fv(x[m + "_mean"]), lo: fv(x[m + "_q05"]), hi: fv(x[m + "_q95"]) });
+        const ratio = ref && ref[m + "_mean"] > 0 ? x[m + "_mean"] / ref[m + "_mean"] : null;
+        if (ratio != null) h += "<br>" + t("cells.tip.ratio_html", { ratio: P.fmtNum(ratio, ratio >= 10 ? 0 : 1) });
+        if (x.held === true) h += "<br>" + t("cells.tip.held");
+        return h;
+      };
+      const cellsLayer = L.geoJSON(geo, {
+        pane: "cells", renderer, style,
+        onEachFeature: (f, l) => {
+          l.bindTooltip(() => tipHtml(f.properties), { sticky: true });
+          l.on("click", () => choose(f.properties.cell));
+        },
+      }).addTo(map);
+
+      // ---- the legend's colours, and the switch of each layer ----
+      const legendCells = $("legend-cells");
+      legendCells.replaceChildren(P.legend(m, top, t("cells.legend"), 230));
+      if (anyHeld) {
+        const k = document.createElement("div");
+        k.className = "legend-keys";
+        k.innerHTML = `<span><span class="held-key"></span>${t("cells.legend.held")}</span>`;
+        legendCells.append(k);
+      }
+      legendCells.hidden = false;
+      L.control.layers(null, { [t("cells.layer")]: cellsLayer, [t("reports.layer")]: layer },
+                       { collapsed: false, position: "topright" }).addTo(map);
+      map.on("overlayadd overlayremove", () => {
+        legendCells.hidden = !map.hasLayer(cellsLayer);
+        $("legend-reports").hidden = !map.hasLayer(layer);
+      });
+
+      // ---- the day ----
+      $("cells-day-control").hidden = false;
+      const slider = $("cells-day");
+      slider.max = String(days.length - 1);
+      slider.value = String(di);
+      const onDay = () => {
+        $("cells-day-label").textContent = dayText(days[di]);
+        cellsLayer.setStyle(style);
+        drawCell();
+        remember();
+      };
+      slider.addEventListener("input", () => { di = +slider.value; onDay(); });
+
+      // ---- a cell's days against the site's daily estimate ----
+      function choose(c) {
+        chosen = c;
+        cellsLayer.setStyle(style);
+        drawCell();
+        remember();
+        $("cell").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      function drawCell() {
+        $("cells-hint").hidden = !!chosen;
+        $("cell").hidden = !chosen;
+        if (!chosen) return;
+        const p = props.get(chosen);
+        $("cell-title").textContent = t("cells.chart.title", { place: placeOf(p), year });
+        $("cell-sub").textContent = t("cells.chart.sub") + (prov.length ? " " + t("chart.sub.provisional") : "");
+        $("cell-legend").innerHTML =
+          `<span class="key"><span class="line" style="border-color:${P.COLOR[m]}"></span>${t("cells.chart.this")}</span>` +
+          `<span class="key"><span class="line" style="border-color:#8c8c8c"></span>${t("cells.chart.ref")}</span>`;
+        P.seriesChart($("cell-chart"), {
+          rows: P.pick(rowsByCell.get(chosen) || [], m), prov: P.pick(provByCell.get(chosen) || [], m), measure: m,
+          ref: P.pick(city, m), refProv: P.pick(provCity, m), day: days[di], height: 200,
+          tip: (d) => P.tipText(m, d, `${t("cells.chart.ref")}: ${fv((regionByDay.get(+d.date) || {})[m + "_mean"])}`),
+        });
+      }
+
+      $("cells-note").innerHTML = t("cells.note_html", { ...words, year, href: P.dataUrl(`data/series_cells_${year}.csv`) });
+      $("cells-note").hidden = false;
+      onDay();
+      P.onResize(drawCell);
+    }
   }
 })();
