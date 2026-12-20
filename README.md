@@ -1,9 +1,9 @@
 # Jamaica mosquito nowcast
 
-**Experimental: do not rely on these estimates yet.** They come from a single smart trap, at its current place near
-Spanish Town since 27 November 2026, and the weather, and they have not been checked against other data.
+**Gathering data: do not rely on these estimates yet.**
 
-Daily estimates of the activity of *Aedes* mosquitoes near Spanish Town, Jamaica. The site,
+Daily estimates of the activity of *Aedes* mosquitoes near Spanish Town, Jamaica, from a single smart trap, at its
+current place since 27 November 2026, and the weather; they have not been checked against other data. The site,
 [labs.mosquitoalert.com/jamaica-nowcast](https://labs.mosquitoalert.com/jamaica-nowcast/), shows them as charts. This
 repository holds the site's code; every estimate it has published is in
 [Mosquito-Alert/jamaica-nowcast-data](https://github.com/Mosquito-Alert/jamaica-nowcast-data), with a description of
