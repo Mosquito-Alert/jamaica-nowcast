@@ -11,5 +11,7 @@ window.PORTAL_REGION = {
   "basemap": "osm",
   "funding_footer": true,
   "cells": true,
+  "muni_series": false,
+  "check_trap": false,
   "first_day": "2026-11-27"
 };
