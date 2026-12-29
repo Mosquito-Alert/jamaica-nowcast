@@ -1,11 +1,13 @@
 /* Shared by the pages of the regions other than Barcelona (regions/pages), after portal.js: the presence model's
-   index (its format, colours and legend), the part of a municipality its value is taken over, and a municipality's
-   panel (the municipalities page and the fine map: John, 20 December 2026, a click on the map shows the place there,
-   as on Barcelona's pages). */
+   probability of presence (its format, colours and legend; called its index until 23 December 2026, when the model
+   took the article's scale), the part of a municipality its value is taken over, a municipality's panel (the
+   municipalities page and the fine map: John, 20 December 2026, a click on the map shows the place there, as on
+   Barcelona's pages), and the model's years with the year menu (John, 23 December 2026: every year since 2018, as
+   Barcelona's street level). */
 (function () {
   "use strict";
   const P = window.Portal;
-  // The index from 0 to 1: two decimals from 0.1, three below, four below 0.01.
+  // The probability of presence from 0 to 1: two decimals from 0.1, three below, four below 0.01.
   P.fmtIndex = (x) => (x == null || isNaN(x) ? "–" : x >= 0.095 ? P.fmtNum(x, 2) : x >= 0.0095 ? P.fmtNum(x, 3) : P.fmtNum(x, 4));
   // its colours: the portal's ramp of the probability of presence, from 0 to the top of the scale
   P.indexColor = (top) => P.colorFn("presence", top);
@@ -14,7 +16,70 @@
              tickFormat: (x) => (x === 0 ? "0" : P.fmtNum(x, x >= 0.01 ? 2 : 3)) },
     width, ticks: 5, style: { fontFamily: "inherit", fontSize: "11px" } });
   // The part of each municipality its value is taken over: its built-up areas or all of it.
-  P.partCols = (part) => (part === "all" ? ["index_all_mean", "index_all_q05", "index_all_q95"] : ["index_mean", "index_q05", "index_q95"]);
+  P.partCols = (part) => (part === "all" ? ["presence_all_mean", "presence_all_q05", "presence_all_q95"]
+                                          : ["presence_mean", "presence_q05", "presence_q95"]);
+  // A year's municipalities file (spatial.json's municipalities.file). A file written before 23 December 2026 names
+  // the columns index_*: they are read as presence_*, so that the pages and the data need not go live together.
+  P.muniCsv = (file) => P.csv(file).then((rows) => {
+    if (rows.length && !("presence_mean" in rows[0]) && "index_mean" in rows[0])
+      rows.forEach((r) => { for (const k of Object.keys(r)) if (k.startsWith("index_")) r["presence_" + k.slice(6)] = r[k]; });
+    return rows;
+  });
+
+  // ---- the model's years (spatial.json's by_year, oldest first; an older file has its one year at the top) ----
+  P.spatialYears = (info) => {
+    if (info.by_year && info.by_year.length) return info.by_year;
+    return [{ year: info.year, first_day: info.first_day, last_day: info.last_day, municipalities: info.municipalities,
+              known_range: info.known_range, robustness: info.robustness,
+              map: info[Object.keys(info).find((k) => /^map_\d+m$/.test(k))] }];
+  };
+  // The colour scale's top of the municipalities' values over a part: shared by the years (spatial.json), else the
+  // values shown.
+  P.muniTop = (info, part, inRange) => {
+    const tops = info.municipalities && info.municipalities.top;
+    return tops && tops[part] ? tops[part] : P.niceTop(inRange.map((r) => r[P.partCols(part)[0]]));
+  };
+  // ---- inset maps: an area far from the rest (Spain's Canary Islands, John, 28 December 2026: spatial.json's insets,
+  // each { id, bounds }) in a box in the lower left corner of the main map, on the same base map, with a fixed view;
+  // the main map then opens on the rest (main_bounds). Returns, for each inset, { id, bounds, map, has(feature) }: the
+  // pages draw their layers on it as on the main map. ----
+  const firstPoint = (g) => { let c = g.coordinates; while (Array.isArray(c[0])) c = c[0]; return L.latLng(c[1], c[0]); };
+  P.insets = (map, info) => (info.insets || []).map((ins) => {
+    const home = map.getContainer();
+    const box = L.DomUtil.create("div", "map-inset", home);
+    box.id = `${home.id}-inset-${ins.id}`;
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.disableScrollPropagation(box);
+    // on a narrow map (a phone's) the legend would cover the corner: the inset then goes under the map, as wide as it
+    const place = () => {
+      const narrow = home.clientWidth < 480;
+      if (narrow === box.classList.contains("below")) return;
+      box.classList.toggle("below", narrow);
+      if (narrow) home.insertAdjacentElement("afterend", box); else home.appendChild(box);
+    };
+    place();
+    const m = P.baseMap(box.id, { minZoom: 4, zoom: false });
+    ["dragging", "touchZoom", "doubleClickZoom", "scrollWheelZoom", "boxZoom", "keyboard"].forEach((h) => m[h] && m[h].disable());
+    m.attributionControl.remove();
+    const label = L.DomUtil.create("div", "map-inset-label", box);
+    label.textContent = P.t("inset." + ins.id);
+    const bounds = L.latLngBounds(ins.bounds);
+    const fit = () => { place(); m.invalidateSize(); m.fitBounds(bounds, { padding: [3, 3] }); };
+    fit();
+    P.onResize(fit);
+    return { id: ins.id, bounds, map: m, has: (f) => bounds.contains(firstPoint(f.geometry)) };
+  });
+  // the main map's first view: the area without its insets, else the bounds given
+  P.mainBounds = (info, otherwise) => (info.main_bounds ? L.latLngBounds(info.main_bounds) : otherwise);
+  // The year menu (#year-control, #year), as Barcelona's: the years given, oldest first, the chosen one selected; a
+  // change reloads the page with the year in the address and the choices in `reset` cleared.
+  P.yearMenu = (years, year, reset) => {
+    if (years.length < 2) return;
+    const sel = document.getElementById("year");
+    sel.innerHTML = years.map((y) => `<option value="${y}"${y === year ? " selected" : ""}>${y}</option>`).join("");
+    sel.addEventListener("change", () => { P.setState({ year: sel.value, ...(reset || {}) }); location.reload(); });
+    document.getElementById("year-control").hidden = false;
+  };
 
   // ---- a municipality's panel: its value with its 90% interval and its rank, its reports, how the tiger mosquito is
   // recorded there; and where it stands among the others (a strip of every municipality's value) ----

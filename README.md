@@ -2,8 +2,8 @@
 
 **Gathering data: do not rely on these estimates yet.**
 
-Daily estimates of the activity of *Aedes* mosquitoes near Spanish Town, Jamaica, from a single smart trap, at its
-current place since 27 November 2026, and the weather; they have not been checked against other data. The site,
+Daily estimates of the activity of *Aedes* mosquitoes in Jamaica, from the weather and a single smart trap, which has
+run since November 2026 in the parishes of St. Andrew and St. Catherine; they have not been checked against other data. The site,
 [labs.mosquitoalert.com/jamaica-nowcast](https://labs.mosquitoalert.com/jamaica-nowcast/), shows them as charts. This
 repository holds the site's code; every estimate it has published is in
 [Mosquito-Alert/jamaica-nowcast-data](https://github.com/Mosquito-Alert/jamaica-nowcast-data), with a description of
@@ -12,7 +12,7 @@ wording may change.
 
 The estimates adapt the smart-trap model of the article *Nowcasting, Hindcasting, and Forecasting Urban Vector
 Mosquitoes for Public Health Decision-Making* (Palmer et al., submitted), developed for Barcelona, to one trap with
-weeks of counts, fitted again every morning with the ERA5-Land weather record of Spanish Town.
+weeks of counts, fitted again every morning.
 
 ## Licence
 
